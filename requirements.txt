@@ -1,0 +1,5 @@
+# Projektets inköpslista över Python-paket (motsvarar go.mod i Go).
+fastapi  # Ramverket vi bygger API:et med
+uvicorn  # Motorn som startar och kör servern
+pytest   # den kör våra automatiska tester
+httpx    # Hjälper pytest att skicka fejkade HTTP-anrop till servern (vi vill ha fejkade HTTP-anrop för testernas skull)
