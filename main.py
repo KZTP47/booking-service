@@ -1,5 +1,7 @@
 # Laddar in FastAPI (verktyget vi bygger vår webbserver med).
 #laddar också in lite annat som vi behöver
+import os
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi import Depends, FastAPI, HTTPException, Response
 from auth import AuthUser, get_current_user
 from models import Booking, BookingCreate, BookingUpdate
@@ -7,7 +9,15 @@ from models import Booking, BookingCreate, BookingUpdate
 
 # Skapar själva webbappen/växeln som tar emot anrop (sammma roll som mux i Go).
 app = FastAPI(title="Booking Service")
-
+# CORS-skydd
+#den tillåter bara vår egen frontend att anropa detta API.
+cors_origin = os.getenv("CORS_ORIGIN", "http://localhost:5173")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[cors_origin],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 # Tillfällig lista i minnet innan vi kopplar in PostgreSQL.
 bookings: list[Booking] = []
