@@ -1,11 +1,115 @@
 # Laddar in FastAPI (verktyget vi bygger vår webbserver med).
-from fastapi import FastAPI
+#laddar också in lite annat som vi behöver
+from fastapi import Depends, FastAPI, HTTPException, Response
+from auth import AuthUser, get_current_user
+from models import Booking, BookingCreate, BookingUpdate
+
 
 # Skapar själva webbappen/växeln som tar emot anrop (sammma roll som mux i Go).
 app = FastAPI(title="Booking Service")
+
+
+# Tillfällig lista i minnet innan vi kopplar in PostgreSQL.
+bookings: list[Booking] = []
+next_id = 1
 
 
 # När någon besöker /health (med GET) så körs funktionen nedan och skickar tillbaka {"status": "ok"} som JSON.
 @app.get("/health")
 def health():
     return {"status": "ok"}
+    
+
+#================================
+ 
+# Hämtar bokningar
+# admin ser ALLA 
+# vanlig medlem ser bara SINA EGNA.
+@app.get("/bookings", response_model=list[Booking])
+def list_bookings(user: AuthUser = Depends(get_current_user)):
+    if user.role == "admin":
+        return bookings
+    return [b for b in bookings if b.owner_id == user.id]
+
+#================================
+# Skapar en ny bokning: 
+#1)kollar att sluttid är efter starttid (400) (så att vi inte kan göra ologiska eller helt omöjliga bokningar) 
+#2)och sätter allltid ägaren från inloggat pass. (servern fyller i owner_id från passet, så att ingen kan fuska och boka något i någon annans namn )
+@app.post("/bookings", response_model=Booking, status_code=201)
+def create_booking(data: BookingCreate, user: AuthUser = Depends(get_current_user)):
+    global next_id
+    if data.end_time <= data.start_time:
+        raise HTTPException(status_code=400, detail="end_time måste vara efter start_time")
+
+    booking = Booking(
+        id=next_id,
+        resource_id=data.resource_id,
+        owner_id=user.id,
+        owner_label=user.label,
+        start_time=data.start_time,
+        end_time=data.end_time,
+    )
+    next_id += 1
+    bookings.append(booking)
+    return booking
+    
+    
+#================================   
+# IDOR-skyddet
+# bara bokningens ägare eller en admin får komma åt bokningen
+# annars får man en 403 (= åtkomst nekad).
+def check_owner_or_admin(booking: Booking, user: AuthUser):
+    if user.role != "admin" and booking.owner_id != user.id:
+        raise HTTPException(status_code=403, detail="åtkomst nekad")
+
+
+# Hämtar en enskild bokning: 
+#den hittar rätt bokning (annars får man 404) 
+#och sen kollar den IDOR-skyddet (annars får man 403).
+@app.get("/bookings/{booking_id}", response_model=Booking)
+def get_booking(booking_id: int, user: AuthUser = Depends(get_current_user)):
+    for b in bookings:
+        if b.id == booking_id:
+            check_owner_or_admin(b, user)
+            return b
+    raise HTTPException(status_code=404, detail="bokning hittades inte")
+
+
+# Tar bort/avbokar en bokning
+#för att bara ägaren eller admin får ta bort (annars får man 403), sen svarar den 204 när den är borta.
+@app.delete("/bookings/{booking_id}", status_code=204)
+def delete_booking(booking_id: int, user: AuthUser = Depends(get_current_user)):
+    for i, b in enumerate(bookings):
+        if b.id == booking_id:
+            check_owner_or_admin(b, user)
+            bookings.pop(i)
+            return Response(status_code=204)
+    raise HTTPException(status_code=404, detail="bokning hittades inte")
+    
+    
+    
+    
+
+#================================
+#Ändrar en bokning: den kollar att sluttid är efter starttid (400)
+#den kollar IDOR-skyddet (403) och uppdaterar bokningen.
+@app.put("/bookings/{booking_id}", response_model=Booking)
+def update_booking(booking_id: int, data: BookingUpdate, user: AuthUser = Depends(get_current_user)):
+    if data.end_time <= data.start_time:
+        raise HTTPException(status_code=400, detail="end_time måste vara efter start_time")
+
+    for i, b in enumerate(bookings):
+        if b.id == booking_id:
+            check_owner_or_admin(b, user)
+            updated = b.model_copy(update=data.model_dump())
+            bookings[i] = updated
+            return updated
+    raise HTTPException(status_code=404, detail="bokning hittades inte")
+
+
+# Detta är en hjälpfunktion för testerna
+#den tömmer listan så varje automatiskt test börjar med ett tomt blad (så att testerna inte blöder in i varandra).
+def reset_store():
+    global next_id
+    bookings.clear()
+    next_id = 1
