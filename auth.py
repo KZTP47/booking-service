@@ -1,5 +1,17 @@
+import os
 from dataclasses import dataclass
 from fastapi import Header, HTTPException
+import jwt
+
+
+AUTH0_DOMAIN = os.getenv("AUTH0_DOMAIN", "dev-d0wex667ljj5t46t.eu.auth0.com")
+AUTH0_AUDIENCE = os.getenv("AUTH0_AUDIENCE", "https://api.bokningsportalen.local")
+CLAIM_NS = "https://bokningsportalen.local"
+
+# Hämtar och cachar Auth0:s publika nycklar för att kontrollera JWT-signaturen.
+_jwks_client = jwt.PyJWKClient(f"https://{AUTH0_DOMAIN}/.well-known/jwks.json")
+#===============================================
+
 
 # Detta är mallen för en inloggad användare
 @dataclass
@@ -32,3 +44,34 @@ def get_current_user(authorization: str | None = Header(default=None)) -> AuthUs
     if not user:
         raise HTTPException(status_code=401, detail="ogiltig token")
     return user
+    
+    
+    
+#===============================================
+#Notera:(låtsas-tokens funkar nu BARA i tester; annars kollar vi riktig Auth0 JWT-signatur)
+#===============================================
+    if os.getenv("ALLOW_DEV_TOKENS") == "true" and token in DEV_TOKENS:
+        return DEV_TOKENS[token]
+
+    try:
+        signing_key = _jwks_client.get_signing_key_from_jwt(token)
+        payload = jwt.decode(
+            token,
+            signing_key.key,
+            algorithms=["RS256"],
+            audience=AUTH0_AUDIENCE,
+            issuer=f"https://{AUTH0_DOMAIN}/",
+        )
+    except Exception:
+        raise HTTPException(status_code=401, detail="ogiltig token")
+
+    sub = payload.get("sub")
+    if not sub:
+        raise HTTPException(status_code=401, detail="ogiltig token")
+
+    return AuthUser(
+        id=sub,
+        label=payload.get(f"{CLAIM_NS}/email") or sub,
+        role=payload.get(f"{CLAIM_NS}/role", "member"),
+    )
+#===============================================

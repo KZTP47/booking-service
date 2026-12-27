@@ -1,3 +1,5 @@
+import os
+os.environ["ALLOW_DEV_TOKENS"] = "true"
 from fastapi.testclient import TestClient
 from main import app, reset_store
 
