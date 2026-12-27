@@ -40,10 +40,6 @@ def get_current_user(authorization: str | None = Header(default=None)) -> AuthUs
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(status_code=401, detail="inloggning krävs")
     token = authorization.removeprefix("Bearer ")
-    user = DEV_TOKENS.get(token)
-    if not user:
-        raise HTTPException(status_code=401, detail="ogiltig token")
-    return user
     
     
     
