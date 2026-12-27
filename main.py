@@ -1,5 +1,7 @@
 # Laddar in FastAPI (verktyget vi bygger vår webbserver med).
 #laddar också in lite annat som vi behöver
+from psycopg.errors import ExclusionViolation
+from fastapi.responses import JSONResponse
 from datetime import datetime
 from contextlib import asynccontextmanager
 import db
@@ -18,6 +20,20 @@ async def lifespan(_app: FastAPI):
     yield
 
 app = FastAPI(title="Booking Service", lifespan=lifespan)
+# Här fångar vi felet som PostgreSQL skickar
+# när någon försöker dubbelboka ett rum.
+@app.exception_handler(ExclusionViolation)
+async def handle_booking_conflict(request, exc):
+
+    # Vi kontrollerar att det är just vår regel för dubbelbokningar
+    if exc.diag.constraint_name != "bookings_no_overlap":
+        raise exc
+
+    # Vi skickar tillbaka ett begripligt felmeddelande till användaren
+    return JSONResponse(
+        status_code=409,
+        content={"detail": "Rummet är redan bokat den tiden"}
+    )
 # CORS-skydd
 #den tillåter bara vår egen frontend att anropa detta API.
 cors_origin = os.getenv("CORS_ORIGIN", "http://localhost:5173")

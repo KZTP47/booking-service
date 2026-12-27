@@ -34,6 +34,34 @@ def init_db():
                 status TEXT NOT NULL DEFAULT 'active'
             )
         """)
+        
+        # Aktiverar ett PostgreSQL-tillägg som vi behöver
+        # för att kunna jämföra både rum och tidsintervall.
+        #vårt mål är att undvika race conditions
+        conn.execute("CREATE EXTENSION IF NOT EXISTS btree_gist")
+
+        # Vi kontrollerar om regeln mot dubbelbokningar redan finns
+        constraint = conn.execute("""
+            SELECT 1
+            FROM pg_constraint
+            WHERE conname = 'bookings_no_overlap'
+            AND conrelid = 'bookings'::regclass
+        """).fetchone()
+
+        # Om regeln saknas lägger vi till den
+        if constraint is None:
+            conn.execute("""
+                ALTER TABLE bookings
+                ADD CONSTRAINT bookings_no_overlap
+                EXCLUDE USING gist (
+                    resource_id WITH =,
+                    tstzrange(start_time, end_time, '[)') WITH &&
+                )
+                WHERE (status = 'active')
+            """)
+        
+        
+
 
 
 # Här ser vi till att vi hämtar alla bokningar (för admin) eller bara en persons egna bokningar (för medlem).
