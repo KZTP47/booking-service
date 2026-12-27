@@ -10,7 +10,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 # Kopiera in appkoden och byt till den icke-privilegierade användaren.
-COPY main.py auth.py models.py ./
+COPY main.py auth.py models.py db.py ./
 USER appuser
 
 EXPOSE 8082

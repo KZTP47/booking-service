@@ -1,5 +1,7 @@
 # Laddar in FastAPI (verktyget vi bygger vår webbserver med).
 #laddar också in lite annat som vi behöver
+from contextlib import asynccontextmanager
+import db
 import os
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi import Depends, FastAPI, HTTPException, Response
@@ -8,7 +10,13 @@ from models import Booking, BookingCreate, BookingUpdate
 
 
 # Skapar själva webbappen/växeln som tar emot anrop (sammma roll som mux i Go).
-app = FastAPI(title="Booking Service")
+# Körs automatiskt när servern startar och skapar databastabellen om den inte finns.
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    db.init_db()
+    yield
+
+app = FastAPI(title="Booking Service", lifespan=lifespan)
 # CORS-skydd
 #den tillåter bara vår egen frontend att anropa detta API.
 cors_origin = os.getenv("CORS_ORIGIN", "http://localhost:5173")
@@ -37,6 +45,8 @@ def health():
 # vanlig medlem ser bara SINA EGNA.
 @app.get("/bookings", response_model=list[Booking])
 def list_bookings(user: AuthUser = Depends(get_current_user)):
+    if db.has_db():
+        return db.list_bookings_db(None if user.role == "admin" else user.id)
     if user.role == "admin":
         return bookings
     return [b for b in bookings if b.owner_id == user.id]
@@ -50,6 +60,8 @@ def create_booking(data: BookingCreate, user: AuthUser = Depends(get_current_use
     global next_id
     if data.end_time <= data.start_time:
         raise HTTPException(status_code=400, detail="end_time måste vara efter start_time")
+    if db.has_db():
+        return db.create_booking_db(data, user.id, user.label)
 
     booking = Booking(
         id=next_id,
@@ -78,6 +90,12 @@ def check_owner_or_admin(booking: Booking, user: AuthUser):
 #och sen kollar den IDOR-skyddet (annars får man 403).
 @app.get("/bookings/{booking_id}", response_model=Booking)
 def get_booking(booking_id: int, user: AuthUser = Depends(get_current_user)):
+    if db.has_db():
+        b = db.get_booking_db(booking_id)
+        if not b:
+            raise HTTPException(status_code=404, detail="bokning hittades inte")
+        check_owner_or_admin(b, user)
+        return b
     for b in bookings:
         if b.id == booking_id:
             check_owner_or_admin(b, user)
@@ -89,6 +107,13 @@ def get_booking(booking_id: int, user: AuthUser = Depends(get_current_user)):
 #för att bara ägaren eller admin får ta bort (annars får man 403), sen svarar den 204 när den är borta.
 @app.delete("/bookings/{booking_id}", status_code=204)
 def delete_booking(booking_id: int, user: AuthUser = Depends(get_current_user)):
+    if db.has_db():
+        b = db.get_booking_db(booking_id)
+        if not b:
+            raise HTTPException(status_code=404, detail="bokning hittades inte")
+        check_owner_or_admin(b, user)
+        db.delete_booking_db(booking_id)
+        return Response(status_code=204)
     for i, b in enumerate(bookings):
         if b.id == booking_id:
             check_owner_or_admin(b, user)
@@ -107,6 +132,12 @@ def delete_booking(booking_id: int, user: AuthUser = Depends(get_current_user)):
 def update_booking(booking_id: int, data: BookingUpdate, user: AuthUser = Depends(get_current_user)):
     if data.end_time <= data.start_time:
         raise HTTPException(status_code=400, detail="end_time måste vara efter start_time")
+    if db.has_db():
+        b = db.get_booking_db(booking_id)
+        if not b:
+            raise HTTPException(status_code=404, detail="bokning hittades inte")
+        check_owner_or_admin(b, user)
+        return db.update_booking_db(booking_id, data)
 
     for i, b in enumerate(bookings):
         if b.id == booking_id:

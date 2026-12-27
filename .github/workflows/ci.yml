@@ -22,7 +22,7 @@ jobs:
         run: pip install -r requirements.txt pip-audit
 
       - name: Syntaxkontroll
-        run: python -m py_compile main.py auth.py models.py
+        run: python -m py_compile main.py auth.py models.py db.py
 
       - name: Kör enhets- och IDOR-tester
         run: python -m pytest -v
