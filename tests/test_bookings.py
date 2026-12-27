@@ -86,3 +86,47 @@ def test_double_booking_rejected(monkeypatch):
         headers={"Authorization": "Bearer dev-member-2"}
     )
     assert second.status_code == 409
+    
+
+
+# Här testar vi att en användare inte kan ändra sin bokning
+# till en tid då rummet redan är bokat av någon annan.
+def test_update_booking_overlap_rejected(monkeypatch):
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    reset_store()
+
+    # Vi skapar två testanvändare
+    member1 = {"Authorization": "Bearer dev-member-1"}
+    member2 = {"Authorization": "Bearer dev-member-2"}
+
+    # Medlem 1 bokar rummet mellan 10 och 12
+    first = client.post("/bookings", json=VALID_BOOKING, headers=member1)
+    assert first.status_code == 201
+
+    # Medlem 2 bokar samma rum mellan 12 och 14
+    later = {
+        "resource_id": "1",
+        "start_time": "2026-12-20T12:00:00Z",
+        "end_time": "2026-12-20T14:00:00Z",
+    }
+
+    second = client.post("/bookings", json=later, headers=member2)
+    assert second.status_code == 201
+
+    # Vi hämtar ID för medlem 2:s bokning
+    booking_id = second.json()["id"]
+
+    # Medlem 2 försöker ändra sin bokning till mellan 11 och 13
+    change = {
+        "start_time": "2026-12-20T11:00:00Z",
+        "end_time": "2026-12-20T13:00:00Z",
+    }
+
+    result = client.put(
+        f"/bookings/{booking_id}",
+        json=change,
+        headers=member2
+    )
+
+    # Ombokningen ska nekas eftersom tiderna överlappar
+    assert result.status_code == 409

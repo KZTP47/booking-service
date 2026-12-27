@@ -33,10 +33,19 @@ bookings: list[Booking] = []
 next_id = 1
 
 # Här kontrollerar vi om rummet är ledigt under den önskade tiden.
-def ensure_room_available(resource_id: str, start_time: datetime, end_time: datetime) -> None:
+def ensure_room_available(
+    resource_id: str,
+    start_time: datetime,
+    end_time: datetime,
+    exclude_booking_id: int | None = None,
+) -> None:
 
     # Vi går igenom alla befintliga bokningar
     for existing in bookings:
+        
+        # Vi hoppar över den bokning som vi själva håller på att ändra
+        if existing.id == exclude_booking_id:
+            continue
 
         # Vi kontrollerar om samma rum redan är bokat under den valda tiden
         if (
@@ -164,6 +173,17 @@ def update_booking(booking_id: int, data: BookingUpdate, user: AuthUser = Depend
         if b.id == booking_id:
             check_owner_or_admin(b, user)
             updated = b.model_copy(update=data.model_dump())
+            
+            # Vi kontrollerar att den nya tiden är ledig om bokningen är aktiv
+            if updated.status == "active":
+                ensure_room_available(
+                    updated.resource_id,
+                    updated.start_time,
+                    updated.end_time,
+                    exclude_booking_id=updated.id,
+                )
+                
+                
             bookings[i] = updated
             return updated
     raise HTTPException(status_code=404, detail="bokning hittades inte")
