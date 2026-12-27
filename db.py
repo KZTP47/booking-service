@@ -84,6 +84,11 @@ def get_booking_db(booking_id: int) -> Booking | None:
 # Här ser vi till att vi sparar en ny bokning i databasen och ger tillbaka den med sitt nya ID.
 def create_booking_db(data: BookingCreate, owner_id: str, owner_label: str) -> Booking:
     with _connect() as conn:
+        # Vi låser rummet medan bokningen sparas för att undvika deadlock
+        conn.execute(
+            "SELECT pg_advisory_xact_lock(hashtextextended(%s::text, 0))",
+            (data.resource_id,),
+        )
         row = conn.execute(
             """
             INSERT INTO bookings (resource_id, owner_id, owner_label, start_time, end_time, status)
@@ -98,6 +103,15 @@ def create_booking_db(data: BookingCreate, owner_id: str, owner_label: str) -> B
 # Denna kodsnutt ändrar tid och status på en bokning i databasen.
 def update_booking_db(booking_id: int, data: BookingUpdate) -> Booking | None:
     with _connect() as conn:
+        # Vi hämtar rummets ID och låser samma rum vid ombokning
+        conn.execute(
+            """
+            SELECT pg_advisory_xact_lock(hashtextextended(resource_id, 0))
+            FROM bookings
+            WHERE id = %s
+            """,
+            (booking_id,),
+        )
         row = conn.execute(
             """
             UPDATE bookings
