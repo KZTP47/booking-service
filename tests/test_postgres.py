@@ -5,6 +5,9 @@ import db
 from uuid import uuid4
 from fastapi.testclient import TestClient
 from main import app
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from threading import Barrier
 
 
 # Här testar vi att PostgreSQL inte tillåter dubbelbokningar.
@@ -107,3 +110,58 @@ def test_postgres_update_overlap_rejected(monkeypatch):
         # Vi kontrollerar att originalbokningen är oförändrad
         after = db.get_booking_db(booking_id)
         assert after == before
+        
+        
+        
+# Här testar vi vad som händer när två användare
+# försöker boka samma rum samtidigt.
+#dvs vi gör ett race-condition test
+def test_postgres_concurrent_bookings(monkeypatch):
+
+    if os.getenv("DATABASE_URL") != "postgresql:///booking_test":
+        pytest.skip("Testdatabasen är inte ansluten")
+
+    monkeypatch.setenv("ALLOW_DEV_TOKENS", "true")
+
+    room_id = str(uuid4())
+
+    booking = {
+        "resource_id": room_id,
+        "start_time": "2027-02-01T10:00:00Z",
+        "end_time": "2027-02-01T12:00:00Z",
+    }
+
+    # Båda användarna ska vänta tills de är redo att boka
+    barrier = Barrier(2, timeout=10)
+    original_connect = db._connect
+
+    # Vi väntar tills båda databasanslutningarna är öppna
+    @contextmanager
+    def synchronized_connect():
+        with original_connect() as conn:
+            barrier.wait()
+            yield conn
+
+    with TestClient(app) as client:
+
+        # Funktionen skickar en bokningsförfrågan
+        def book(token):
+            headers = {"Authorization": f"Bearer {token}"}
+            return client.post("/bookings", json=booking, headers=headers)
+
+        # Vi ändrar tillfälligt hur testet öppnar databasanslutningar
+        with monkeypatch.context() as patch:
+            patch.setattr(db, "_connect", synchronized_connect)
+
+            # Vi låter två användare försöka boka samtidigt
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                results = list(pool.map(book, ["dev-member-1", "dev-member-2"]))
+
+    # En bokning ska godkännas och den andra ska nekas
+    assert sorted(r.status_code for r in results) == [201, 409]
+
+    # Vi kontrollerar att endast en bokning sparats i databasen
+    saved = [b for b in db.list_bookings_db() if b.resource_id == room_id]
+
+    assert len(saved) == 1
+    assert saved[0].status == "active"
