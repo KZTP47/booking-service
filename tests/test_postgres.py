@@ -165,3 +165,70 @@ def test_postgres_concurrent_bookings(monkeypatch):
 
     assert len(saved) == 1
     assert saved[0].status == "active"
+    
+    
+# Här testar vi att ett avbokat rum blir tillgängligt igen.
+# Vi testar både radering och ändring av bokningens status.
+@pytest.mark.parametrize("method", ["DELETE", "PUT"])
+def test_postgres_rebook_after_cancellation(monkeypatch, method):
+
+    if os.getenv("DATABASE_URL") != "postgresql:///booking_test":
+        pytest.skip("Testdatabasen är inte ansluten")
+
+    monkeypatch.setenv("ALLOW_DEV_TOKENS", "true")
+
+    member1 = {"Authorization": "Bearer dev-member-1"}
+    member2 = {"Authorization": "Bearer dev-member-2"}
+
+    room_id = str(uuid4())
+
+    booking = {
+        "resource_id": room_id,
+        "start_time": "2027-02-01T10:00:00Z",
+        "end_time": "2027-02-01T12:00:00Z",
+    }
+
+    with TestClient(app) as client:
+
+        # Medlem 1 bokar rummet
+        first = client.post("/bookings", json=booking, headers=member1)
+        assert first.status_code == 201
+
+        booking_id = first.json()["id"]
+        url = f"/bookings/{booking_id}"
+
+        # Medlem 2 ska nekas eftersom rummet är upptaget
+        blocked = client.post("/bookings", json=booking, headers=member2)
+        assert blocked.status_code == 409
+
+        # Vi testar att avboka genom att radera bokningen
+        if method == "DELETE":
+            result = client.delete(url, headers=member1)
+            assert result.status_code == 204
+            assert db.get_booking_db(booking_id) is None
+
+        # Vi testar att avboka genom att ändra status
+        else:
+            change = {
+                "start_time": booking["start_time"],
+                "end_time": booking["end_time"],
+                "status": "cancelled",
+            }
+
+            result = client.put(url, json=change, headers=member1)
+            assert result.status_code == 200
+
+            old = db.get_booking_db(booking_id)
+            assert old is not None
+            assert old.status == "cancelled"
+
+        # Nu ska medlem 2 kunna boka samma rum och tid
+        second = client.post("/bookings", json=booking, headers=member2)
+        assert second.status_code == 201
+
+    # Vi kontrollerar att den nya bokningen sparats korrekt
+    saved = db.get_booking_db(second.json()["id"])
+    assert saved is not None
+    assert saved.resource_id == room_id
+    assert saved.owner_id == "test-member-2"
+    assert saved.status == "active"
