@@ -1,5 +1,6 @@
 # Laddar in FastAPI (verktyget vi bygger vår webbserver med).
 #laddar också in lite annat som vi behöver
+from datetime import datetime
 from contextlib import asynccontextmanager
 import db
 import os
@@ -30,6 +31,24 @@ app.add_middleware(
 # Tillfällig lista i minnet innan vi kopplar in PostgreSQL.
 bookings: list[Booking] = []
 next_id = 1
+
+# Här kontrollerar vi om rummet är ledigt under den önskade tiden.
+def ensure_room_available(resource_id: str, start_time: datetime, end_time: datetime) -> None:
+
+    # Vi går igenom alla befintliga bokningar
+    for existing in bookings:
+
+        # Vi kontrollerar om samma rum redan är bokat under den valda tiden
+        if (
+            existing.resource_id == resource_id
+            and existing.status == "active"
+            and start_time < existing.end_time
+            and end_time > existing.start_time
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail="Rummet är redan bokat den tiden"
+            )
 
 
 # När någon besöker /health (med GET) så körs funktionen nedan och skickar tillbaka {"status": "ok"} som JSON.
@@ -62,6 +81,8 @@ def create_booking(data: BookingCreate, user: AuthUser = Depends(get_current_use
         raise HTTPException(status_code=400, detail="end_time måste vara efter start_time")
     if db.has_db():
         return db.create_booking_db(data, user.id, user.label)
+     
+    ensure_room_available(data.resource_id, data.start_time, data.end_time)
 
     booking = Booking(
         id=next_id,

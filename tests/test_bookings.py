@@ -62,3 +62,27 @@ def test_invalid_time_range_rejected():
     }
     res = client.post("/bookings", json=bad, headers={"Authorization": "Bearer dev-member-1"})
     assert res.status_code == 400
+    
+    
+
+# Här testar vi att två personer inte kan boka samma rum samtidigt. Som vanligt, vi designar testerna innan själva funktionen för att hålla oss till principerna bakom:
+# TDD (Test Driven Development) skriver vi testet innan vi implementerar funktionaliteten
+def test_double_booking_rejected(monkeypatch):
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    reset_store()
+
+    # Medlem 1 bokar rummet
+    first = client.post(
+        "/bookings",
+        json=VALID_BOOKING,
+        headers={"Authorization": "Bearer dev-member-1"}
+    )
+    assert first.status_code == 201
+
+    # Medlem 2 försöker boka samma rum vid samma tid
+    second = client.post(
+        "/bookings",
+        json=VALID_BOOKING,
+        headers={"Authorization": "Bearer dev-member-2"}
+    )
+    assert second.status_code == 409
