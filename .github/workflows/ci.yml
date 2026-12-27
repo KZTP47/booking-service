@@ -2,13 +2,13 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, develop]
   pull_request:
     branches: [main]
 
 jobs:
   test-and-scan:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Hämta kod
         uses: actions/checkout@v4
@@ -26,6 +26,16 @@ jobs:
 
       - name: Kör enhets- och IDOR-tester
         run: python -m pytest -v
+        
+      - name: Kontrollera PostgreSQL
+        env:
+          DATABASE_URL: postgresql:///booking_test
+        run: |
+          sudo systemctl start postgresql.service
+          sudo -u postgres createuser "$(whoami)"
+          sudo -u postgres createdb --owner="$(whoami)" booking_test
+          python -c "import db; db.init_db()"
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT COUNT(*) FROM bookings;"
 
       - name: Sårbarhetsskanning på beroenden (pip-audit)
         run: pip-audit
