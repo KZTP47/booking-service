@@ -36,6 +36,7 @@ jobs:
           sudo -u postgres createdb --owner="$(whoami)" booking_test
           python -c "import db; db.init_db()"
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT COUNT(*) FROM bookings;"
+          python -m pytest -v tests/test_postgres.py
 
       - name: Sårbarhetsskanning på beroenden (pip-audit)
         run: pip-audit
